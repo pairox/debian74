@@ -3,11 +3,14 @@
 # shellcheck disable=SC2016
 set -eu
 
-test "$(cat /usr/local/share/php-security-backport)" = 'sury-7.4.33-37-20261119'
+test "$(cat /usr/local/share/php-security-backport)" = 'php74-20261217'
 # shellcheck source=/dev/null
 . /etc/os-release
 test "$VERSION_CODENAME" = bookworm
-test "$(wc -l < /usr/local/share/php-security/series)" -eq 149
+test "$(wc -l < /usr/local/share/php-security/series)" -eq 166
+cd /usr/local/share/php-security
+head -n 1 SHA256SUMS | sha256sum -c -
+cd /
 php -r '
 if (PHP_VERSION_ID !== 70433) { fwrite(STDERR, "Expected PHP 7.4.33\n"); exit(1); }
 if (phpversion("imagick") !== "3.8.1" || phpversion("memcached") !== "3.4.0") { fwrite(STDERR, "Unexpected PECL versions\n"); exit(1); }

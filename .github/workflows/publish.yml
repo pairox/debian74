@@ -31,7 +31,7 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository_owner }}/debian74
           tags: |
-            type=raw,value=7.4.33-20261120,priority=1100
+            type=raw,value=7.4.33-20261217,priority=1100
             type=raw,value=7.4
             type=raw,value=7.4.33
             type=sha,prefix=sha-
@@ -50,11 +50,11 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Verify patched PHP before publishing
-        run: docker run --rm --entrypoint sh ghcr.io/${{ github.repository_owner }}/debian74:7.4.33-20261120 /usr/local/bin/verify-php-security
+        run: docker run --rm --entrypoint sh ghcr.io/${{ github.repository_owner }}/debian74:7.4.33-20261217 /usr/local/bin/verify-php-security
 
       - name: Report known image vulnerabilities
         env:
-          IMAGE: ghcr.io/${{ github.repository_owner }}/debian74:7.4.33-20261120
+          IMAGE: ghcr.io/${{ github.repository_owner }}/debian74:7.4.33-20261217
         run: |
           mkdir -p security-reports
           docker run --rm \
@@ -65,7 +65,7 @@ jobs:
 
       - name: Block publication when fixes exist for high or critical findings
         env:
-          IMAGE: ghcr.io/${{ github.repository_owner }}/debian74:7.4.33-20261120
+          IMAGE: ghcr.io/${{ github.repository_owner }}/debian74:7.4.33-20261217
         run: |
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock \

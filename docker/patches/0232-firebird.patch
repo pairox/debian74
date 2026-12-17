@@ -1,0 +1,158 @@
+From dc12e93250d58297a658d3d839598da7a7c63005 Mon Sep 17 00:00:00 2001
+From: Alexandre Daubois <alex.daubois@gmail.com>
+Date: Sat, 26 Sep 2026 14:33:24 +0000
+Subject: [PATCH] Fix GHSA-jh9v-8282-q3w8: truncate Firebird BLOBs to the bytes
+ actually read
+
+Clear both outputs on failure because the legacy PDO fetch path consumes
+them even if get_col() returns an error.
+
+(backported from 83420fa622fd9f457cf12d96818a477bf03a6b57)
+---
+ ext/pdo_firebird/firebird_statement.c         |  12 +++++--
+ .../tests/ghsa-jh9v-8282-q3w8-001.data        | Bin 0 -> 868 bytes
+ .../tests/ghsa-jh9v-8282-q3w8-001.phpt        |  30 ++++++++++++++++++
+ .../tests/ghsa-jh9v-8282-q3w8-002.data        | Bin 0 -> 868 bytes
+ .../tests/ghsa-jh9v-8282-q3w8-002.phpt        |  30 ++++++++++++++++++
+ 5 files changed, 70 insertions(+), 2 deletions(-)
+ create mode 100644 ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-001.data
+ create mode 100644 ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-001.phpt
+ create mode 100644 ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-002.data
+ create mode 100644 ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-002.phpt
+
+diff --git a/ext/pdo_firebird/firebird_statement.c b/ext/pdo_firebird/firebird_statement.c
+index 263f16fdf22..fd79ed65a4c 100644
+--- a/ext/pdo_firebird/firebird_statement.c
++++ b/ext/pdo_firebird/firebird_statement.c
+@@ -321,19 +321,27 @@ static int firebird_fetch_blob(pdo_stmt_t *stmt, int colno, char **ptr, /* {{{ *
+ 			unsigned short chunk_size = (*len-cur_len) > USHRT_MAX ? USHRT_MAX
+ 				: (unsigned short)(*len-cur_len);
+ 
++			seg_len = 0;
+ 			stat = isc_get_segment(H->isc_status, &blobh, &seg_len, chunk_size, &(*ptr)[cur_len]);
+ 		}
+ 
+-		(*ptr)[*len++] = '\0';
+-
+ 		if (H->isc_status[0] == 1 && (stat != 0 && stat != isc_segstr_eof && stat != isc_segment)) {
+ 			H->last_app_error = "Error reading from BLOB";
+ 			goto fetch_blob_end;
+ 		}
++
++		/* the server may send fewer bytes than the total length it announced */
++		*len = cur_len;
++		(*ptr)[cur_len] = '\0';
+ 	}
+ 	result = 1;
+ 
+ fetch_blob_end:
++	/* PDO consumes the output parameters even if get_col() fails. */
++	if (!result) {
++		*ptr = NULL;
++		*len = 0;
++	}
+ 	if (isc_close_blob(H->isc_status, &blobh)) {
+ 		RECORD_ERROR(stmt);
+ 		return 0;
+diff --git a/ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-001.data b/ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-001.data
+new file mode 100644
+index 0000000000000000000000000000000000000000..d6d66abd07b10a3203c4111f58732f4b19f9f40d
+GIT binary patch
+literal 868
+zcma)(O-{ow5QSfwahs_8l%lRU1?2>eV8<@qAfX}zh;&~T?AUV(j>3*xg?Y6tO&y`~
+zB*&Tey&2gFfOX%0oB}9xIbGEB_T}~Q>HWdKZM)!v=Y1^x;<XLOcg{^Bw>5oRlaFW`
+z<y;K=TF9>dLQtyhCIO1>98(866@2TIqX3V?b|P46WLCm^e<oPnw5$0T?Ol7_`174x
+zX+Otkf35qVzhb|jQ4IzJyNZX;?_g^kGWZ7ctZcrCAbHYlx{Z3D(a*Uf=T%kAu<uYt
+zZ+kGq56(Hyx+wlTdRFO-^m0Cz0);D3jz{>xM57^{_wX!9uEgc?DpYwcWzwE=JBOJ)
+Q-m6k$-1m6KSpJ*;0#9%%J^%m!
+
+literal 0
+HcmV?d00001
+
+diff --git a/ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-001.phpt b/ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-001.phpt
+new file mode 100644
+index 00000000000..0d814903664
+--- /dev/null
++++ b/ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-001.phpt
+@@ -0,0 +1,30 @@
++--TEST--
++GHSA-jh9v-8282-q3w8: PDO Firebird returns uninitialized heap memory when a BLOB is shorter than its announced length (short read)
++--SKIPIF--
++<?php
++if (!extension_loaded('pdo_firebird')) die("skip pdo_firebird required");
++require('skipif.inc');
++?>
++--FILE--
++<?php
++require_once "payload_server.inc";
++
++$address = run_server(__DIR__ . "/ghsa-jh9v-8282-q3w8-001.data");
++
++// no need to change the credentials; we're running against a fake server
++$dsn = "firebird:dbname=inet://$address/test";
++$username = 'SYSDBA';
++$password = 'masterkey';
++
++$dbh = new PDO($dsn, $username, $password, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
++$query = $dbh->prepare("select * from test");
++$query->execute();
++var_dump($query->fetch(PDO::FETCH_NUM));
++?>
++--EXPECT--
++array(2) {
++  [0]=>
++  string(4) "hihi"
++  [1]=>
++  string(3) "123"
++}
+diff --git a/ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-002.data b/ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-002.data
+new file mode 100644
+index 0000000000000000000000000000000000000000..9b1c66b84e66f3615ba76bf00e66c9ee54cb2e4b
+GIT binary patch
+literal 868
+zcmah`OHRWu6dX6tZKCpPffc8qoWK$6*rgjJM1=s6?qR`>J*VI(?6_5UQ#;bDBifN%
+z=gqHn0^p(RK92!7U0xS4y?uFoeEL|0_qR4O@%KIr|LK)Ar)T!|pl)aKcBVceX^`t;
+zwC{7-<Szt;(tZ*}(VaC_RHuR;Z8?bIVcd=c3$>gS2qDY_%bR97AEUWzuIq5RVN1=k
+zM)Q^KgM7)npjHeDB3-7#=XbEPmJHqjIScErlhAY0uG_V8Uy09kPn}m)(8Jt5kKT5#
+zhcBEx&$<YHJ8~BN8Oi1PTpXNtD8?iFVxrdQ&NDnq4`1MNaTO<b2Jj0I?9P$vwuj!W
+Q|LGK2!IqwBgZwW24{(4gb^rhX
+
+literal 0
+HcmV?d00001
+
+diff --git a/ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-002.phpt b/ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-002.phpt
+new file mode 100644
+index 00000000000..19a57d4412f
+--- /dev/null
++++ b/ext/pdo_firebird/tests/ghsa-jh9v-8282-q3w8-002.phpt
+@@ -0,0 +1,30 @@
++--TEST--
++GHSA-jh9v-8282-q3w8: PDO Firebird returns uninitialized heap memory when a BLOB is shorter than its announced length (failed read)
++--SKIPIF--
++<?php
++if (!extension_loaded('pdo_firebird')) die("skip pdo_firebird required");
++require('skipif.inc');
++?>
++--FILE--
++<?php
++require_once "payload_server.inc";
++
++$address = run_server(__DIR__ . "/ghsa-jh9v-8282-q3w8-002.data");
++
++// no need to change the credentials; we're running against a fake server
++$dsn = "firebird:dbname=inet://$address/test";
++$username = 'SYSDBA';
++$password = 'masterkey';
++
++$dbh = new PDO($dsn, $username, $password, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
++$query = $dbh->prepare("select * from test");
++$query->execute();
++var_dump($query->fetch(PDO::FETCH_NUM));
++?>
++--EXPECT--
++array(2) {
++  [0]=>
++  string(4) "hihi"
++  [1]=>
++  NULL
++}

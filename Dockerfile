@@ -11,8 +11,8 @@ ENV COMPOSER_ALLOW_SUPERUSER=1 \
     PHP_LDFLAGS="-Wl,-O1 -Wl,-z,relro,-z,now -pie"
 ENV PHP_CPPFLAGS="$PHP_CFLAGS"
 
-LABEL io.pairox.php.security-backport="sury-7.4.33-37-20261119" \
-      io.pairox.image.version="7.4.33-20261120"
+LABEL io.pairox.php.security-backport="php74-20261217" \
+      io.pairox.image.version="7.4.33-20261217"
 
 # Only source, shell helpers and configuration come from the EOL image.
 # No Bullseye binaries, libraries or extensions enter the final image.

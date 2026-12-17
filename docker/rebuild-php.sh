@@ -11,7 +11,7 @@ sha256sum -c SHA256SUMS
 docker-php-source extract
 cd /usr/src/php
 while IFS= read -r patch_name; do
-    patch --batch --fuzz=0 -p1 < "/tmp/php74-patches/$patch_name"
+    patch --batch --forward --fuzz=0 -p1 < "/tmp/php74-patches/$patch_name"
 done < /tmp/php74-patches/series
 
 # Both the PHP CLI and FPM must be rebuilt, before compiling PECL extensions.
@@ -21,13 +21,15 @@ export CFLAGS="$PHP_CFLAGS" CPPFLAGS="$PHP_CPPFLAGS" LDFLAGS="$PHP_LDFLAGS"
 eval "./configure $configure_options --with-external-pcre"
 make -j"${PHP_BUILD_JOBS:-2}"
 make install
-nm -D /usr/local/bin/php | grep -q ' zend_mm_safe_error_ex$'
-nm -D /usr/local/sbin/php-fpm | grep -q ' zend_mm_safe_error_ex$'
+for binary in /usr/local/bin/php /usr/local/sbin/php-fpm; do
+    nm -D "$binary" | grep -q ' zend_mm_safe_error_ex$'
+    nm -D "$binary" | grep -q ' zend_on_hard_exit$'
+done
 
 # docker-php-ext-install reuses this patched tree in the following build steps.
 make clean
 mkdir -p /usr/local/share/php-security
 cp /tmp/php74-patches/series /tmp/php74-patches/SHA256SUMS /tmp/php74-patches/README.md /usr/local/share/php-security/
-printf '%s\n' 'sury-7.4.33-37-20261119' > /usr/local/share/php-security-backport
+printf '%s\n' 'php74-20261217' > /usr/local/share/php-security-backport
 rm -rf /tmp/php74-patches
 rm /tmp/php-config-upstream
