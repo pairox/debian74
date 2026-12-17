@@ -11,7 +11,13 @@ sha256sum -c SHA256SUMS
 docker-php-source extract
 cd /usr/src/php
 while IFS= read -r patch_name; do
-    patch --batch --forward --fuzz=0 -p1 < "/tmp/php74-patches/$patch_name"
+    patch_file="/tmp/php74-patches/$patch_name"
+    # GNU patch cannot restore Git binary diffs such as the Firebird fixtures.
+    if grep -q '^GIT binary patch$' "$patch_file"; then
+        git apply "$patch_file"
+    else
+        patch --batch --forward --fuzz=0 -p1 < "$patch_file"
+    fi
 done < /tmp/php74-patches/series
 
 # Both the PHP CLI and FPM must be rebuilt, before compiling PECL extensions.
